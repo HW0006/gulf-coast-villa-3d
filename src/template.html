@@ -37,7 +37,7 @@
   .modes { position:fixed; top:12px; right:12px; z-index:30; display:flex; gap:4px; padding:4px; border-radius:999px;
     background:var(--glass); border:1px solid var(--line); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); }
   .modes button { padding:7px 12px; }
-  @media (max-width:640px){ .hud h1{font-size:24px} .modes{ top:62px; left:12px; right:auto; } body.ov .modes{ top:10px; } .bp{ padding-top:60px; } }
+  @media (max-width:640px){ .hud h1{font-size:24px} .label{font-size:10.5px;padding:3px 7px} .modes{ top:62px; left:12px; right:auto; } body.ov .modes{ top:10px; } .bp{ padding-top:60px; } }
   body.ov .panel, body.ov .hud, body.ov #labels { display:none; }
   .bp { position:fixed; inset:0; z-index:20; background:#0b2f57; color:#eaf4ff; display:flex; flex-direction:column; padding:64px 12px 12px; }
   .bp[hidden] { display:none; }
@@ -551,7 +551,8 @@ const chipsEl = document.getElementById("chips");
   b.onclick = () => { timeAnim = { from: hour, to: h, t: 0 }; };
   chipsEl.appendChild(b);
 });
-let showLabels = true;
+let showLabels = window.innerWidth > 640;
+btnLbl.classList.toggle("on", showLabels);
 btnLbl.onclick = () => { showLabels = !showLabels; btnLbl.classList.toggle("on", showLabels); };
 let cine = false, cineT = 0;
 const stopCine = () => { cine = false; btnCine.classList.remove("on"); };
