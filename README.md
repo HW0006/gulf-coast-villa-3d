@@ -12,3 +12,7 @@ Controls: orbit / zoom · views (Exterior, Roof off, Ground floor, Exploded) · 
 Build: `sed` replaces `__LANG__` (en / zh), `__HTMLLANG__` and `__TITLE__` in the template; see `build.sh`.
 
 Credits: three.js (MIT), by mrdoob and contributors.
+
+## Live
+- English: https://hw0006.github.io/gulf-coast-villa-3d/
+- 繁體中文: https://hw0006.github.io/gulf-coast-villa-3d/zh-Hant.html
