@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="__HTMLLANG__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>__TITLE__</title>
+<style>
+  :root { --ink:#fff; --glass:rgba(12,18,32,.55); --line:rgba(255,255,255,.18); --accent:#ffb36b; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; overflow:hidden; background:#0b1026;
+    font-family: -apple-system, "SF Pro Display", "Segoe UI", "Noto Sans TC", "PingFang TC", sans-serif; color:var(--ink); }
+  #c { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+  .hud { position:fixed; left:16px; top:14px; pointer-events:none; text-shadow:0 2px 12px rgba(0,0,0,.45); }
+  .hud h1 { margin:0; font-weight:250; font-size:clamp(24px,5vw,44px); letter-spacing:.06em; }
+  .hud h1 b { font-weight:700; }
+  .hud p { margin:4px 0 0; font-size:13px; opacity:.85; letter-spacing:.04em; }
+  .panel { position:fixed; left:50%; transform:translateX(-50%); bottom:14px; width:min(720px,calc(100% - 20px));
+    background:var(--glass); backdrop-filter:blur(16px) saturate(1.4); -webkit-backdrop-filter:blur(16px) saturate(1.4);
+    border:1px solid var(--line); border-radius:20px; padding:10px 12px 8px; }
+  .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:4px 0; }
+  .row.center { justify-content:center; }
+  button { appearance:none; border:1px solid var(--line); background:rgba(255,255,255,.06); color:#fff;
+    padding:8px 12px; border-radius:999px; font-size:13px; cursor:pointer; font-family:inherit; transition:.2s; }
+  button:hover { background:rgba(255,255,255,.16); }
+  button.on { background:linear-gradient(135deg,#ffcf8a,#ff8a5c); color:#2a1405; border-color:transparent; font-weight:600; }
+  .seg { display:flex; gap:4px; flex-wrap:wrap; }
+  .time { display:flex; align-items:center; gap:10px; width:100%; font-size:13px; }
+  .time span.lbl { opacity:.8; min-width:84px; }
+  input[type=range] { flex:1; accent-color:var(--accent); }
+  .chips button { padding:5px 10px; font-size:12px; }
+  .foot { font-size:10.5px; opacity:.6; text-align:center; margin-top:4px; }
+  .label { position:fixed; left:0; top:0; pointer-events:none; white-space:nowrap; font-size:12px; font-weight:600;
+    padding:4px 9px; border-radius:999px; background:rgba(10,14,26,.62); border:1px solid rgba(255,255,255,.25);
+    backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); transform:translate(-50%,-50%); transition:opacity .25s; }
+  .label::before { content:""; display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--accent); margin-right:6px; vertical-align:1px; }
+  #loading { position:fixed; inset:0; display:grid; place-items:center; font-size:14px; letter-spacing:.2em; opacity:.8; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="loading">LOADING…</div>
+<div class="hud"><h1 id="title"></h1><p id="sub"></p></div>
+<div id="labels"></div>
+<div class="panel">
+  <div class="row center seg" id="views"></div>
+  <div class="row">
+    <div class="time"><span class="lbl" id="timeLbl"></span>
+      <input id="time" type="range" min="5" max="22" step="0.05" value="18.4"></div>
+  </div>
+  <div class="row center chips" id="chips"></div>
+  <div class="row center">
+    <button id="cine"></button><button id="lbl" class="on"></button><button id="reset"></button>
+  </div>
+  <div class="foot" id="foot"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+/* Gulf Coast Villa — interactive 3D architecture model
+   © 2026 Heidi Wang. Licensed CC BY-NC 4.0. Created 2026-12-15.
+   Built with three.js (MIT License, mrdoob and contributors). */
+const LANG = "__LANG__";
+const T = {
+  en: {
+    title: "Gulf Coast <b>Villa</b>", sub: "Florida modern · drag to orbit · pinch or scroll to zoom",
+    views: ["Exterior", "Roof off", "Ground floor", "Exploded"],
+    time: "Time", chips: ["Sunrise", "Noon", "Sunset", "Night"],
+    cine: "Cinematic", lbl: "Labels", reset: "Reset",
+    foot: "© 2026 Heidi Wang · CC BY-NC 4.0 · Dec 15, 2026 · Built with three.js (MIT, mrdoob & contributors)",
+    rooms: { living:"Living room", kitchen:"Kitchen", dining:"Dining", entry:"Entry", stairs:"Floating stairs",
+      pool:"Infinity pool", deck:"Pool deck", master:"Primary suite", guest:"Guest suite", bath:"Spa bath",
+      terrace:"Ocean terrace", roof:"Rooftop lounge", spa:"Hot tub", beach:"Beach" }
+  },
+  zh: {
+    title: "墨西哥灣<b>海景別墅</b>", sub: "佛州現代風 · 拖曳旋轉 · 雙指或滾輪縮放",
+    views: ["外觀", "拿掉屋頂", "只看一樓", "分層展開"],
+    time: "時間", chips: ["日出", "正午", "夕陽", "夜晚"],
+    cine: "電影運鏡", lbl: "標籤", reset: "重設",
+    foot: "© 2026 王涵鈺 Heidi Wang · CC BY-NC 4.0 · 2026 年 12 月 15 日 · 使用 three.js 製作（MIT，mrdoob 與貢獻者）",
+    rooms: { living:"客廳", kitchen:"廚房", dining:"餐廳", entry:"玄關", stairs:"懸浮樓梯",
+      pool:"無邊際泳池", deck:"泳池平台", master:"主臥套房", guest:"客房套房", bath:"水療浴室",
+      terrace:"海景露台", roof:"屋頂休憩區", spa:"按摩池", beach:"沙灘" }
+  }
+}[LANG];
+
+/* ---------- renderer / scene ---------- */
+const canvas = document.getElementById("c");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xcdeefb, 160, 520);
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 1200);
+const HOME_POS = new THREE.Vector3(30, 15, 46), HOME_TGT = new THREE.Vector3(0, 3.5, 2);
+camera.position.copy(HOME_POS);
+const controls = new THREE.OrbitControls(camera, canvas);
+controls.target.copy(HOME_TGT);
+controls.enableDamping = true; controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI * 0.495; controls.minDistance = 8; controls.maxDistance = 140;
+
+/* ---------- materials ---------- */
+const M = (o) => new THREE.MeshStandardMaterial(o);
+const mat = {
+  stucco: M({ color: 0xf7f4ee, roughness: 0.85 }),
+  slab: M({ color: 0xffffff, roughness: 0.7 }),
+  trav: M({ color: 0xe9dfcc, roughness: 0.6 }),
+  wood: M({ color: 0xa8734a, roughness: 0.55 }),
+  teak: M({ color: 0x8a5a36, roughness: 0.6 }),
+  stone: M({ color: 0x9c8f7c, roughness: 0.95 }),
+  dark: M({ color: 0x2b2f36, roughness: 0.5, metalness: 0.4 }),
+  frame: M({ color: 0x1f2328, roughness: 0.4, metalness: 0.6 }),
+  fabric: M({ color: 0xf1ebe0, roughness: 0.95 }),
+  fabric2: M({ color: 0x6f8f9c, roughness: 0.95 }),
+  grass: M({ color: 0x5d8c45, roughness: 1 }),
+  sand: M({ color: 0xeedcb3, roughness: 1 }),
+  pave: M({ color: 0xd9d2c4, roughness: 0.9 }),
+  hedge: M({ color: 0x3e6b34, roughness: 1 }),
+  trunk: M({ color: 0x8b7256, roughness: 1 }),
+  frond: M({ color: 0x3f8a3a, roughness: 0.9, side: THREE.DoubleSide }),
+  coco: M({ color: 0x5b4126, roughness: 0.8 }),
+  glass: M({ color: 0x9fd3e6, roughness: 0.05, metalness: 0.25, transparent: true, opacity: 0.28,
+    emissive: 0xffb866, emissiveIntensity: 0, depthWrite: false }),
+  rail: M({ color: 0xbfe6f2, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.22, depthWrite: false }),
+  water: M({ color: 0x18c6d9, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.88,
+    emissive: 0x00d5ff, emissiveIntensity: 0 }),
+  tile: M({ color: 0x7fe0ea, roughness: 0.4 }),
+  ocean: M({ color: 0x1f7fa6, roughness: 0.15, metalness: 0.35, flatShading: true }),
+  lamp: M({ color: 0xffe2b0, emissive: 0xffc27a, emissiveIntensity: 0 }),
+};
+
+function box(parent, w, h, d, x, y, z, m, cast = true) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = cast && !m.transparent; mesh.receiveShadow = true;
+  parent.add(mesh); return mesh;
+}
+// box from min/max corners
+function bb(parent, x1, y1, z1, x2, y2, z2, m, cast) {
+  return box(parent, x2 - x1, y2 - y1, z2 - z1, (x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2, m, cast);
+}
+// wall with openings; openings: {a, b, bot, top, glass(default true), mullion}
+function wall(parent, x1, z1, x2, z2, h, y0, openings = [], m = mat.stucco, t = 0.25) {
+  const L = Math.hypot(x2 - x1, z2 - z1), ang = Math.atan2(z2 - z1, x2 - x1);
+  const ux = Math.cos(ang), uz = Math.sin(ang);
+  const seg = (a, b, yb, yt, mm, th) => {
+    if (b - a < 0.01 || yt - yb < 0.01) return;
+    const g = new THREE.Mesh(new THREE.BoxGeometry(b - a, yt - yb, th), mm);
+    const c = (a + b) / 2;
+    g.position.set(x1 + ux * c, y0 + (yb + yt) / 2, z1 + uz * c);
+    g.rotation.y = -ang; g.castShadow = !mm.transparent; g.receiveShadow = true;
+    parent.add(g);
+  };
+  let cur = -t / 2;
+  openings.sort((p, q) => p.a - q.a).forEach(o => {
+    seg(cur, o.a, 0, h, m, t);
+    seg(o.a, o.b, 0, o.bot, m, t);
+    seg(o.a, o.b, o.top, h, m, t);
+    if (o.glass !== false) {
+      seg(o.a, o.b, o.bot, o.top, mat.glass, 0.04);
+      if (o.mullion) for (let s = o.a + o.mullion; s < o.b - 0.2; s += o.mullion) seg(s - 0.04, s + 0.04, o.bot, o.top, mat.frame, 0.1);
+      seg(o.a, o.b, o.bot, o.bot + 0.06, mat.frame, 0.1); seg(o.a, o.b, o.top - 0.06, o.top, mat.frame, 0.1);
+    }
+    cur = o.b;
+  });
+  seg(cur, L + t / 2, 0, h, m, t);
+}
+
+/* ---------- groups (levels) ---------- */
+const site = new THREE.Group(), ground = new THREE.Group(), upper = new THREE.Group(), roof = new THREE.Group();
+scene.add(site, ground, upper, roof);
+const labels = []; // {key, group, pos}
+const addLabel = (key, group, x, y, z) => labels.push({ key, group, pos: new THREE.Vector3(x, y, z) });
+
+/* ---------- SITE ---------- */
+{
+  const g = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), mat.grass);
+  g.rotation.x = -Math.PI / 2; g.position.set(0, -0.42, -120); g.receiveShadow = true; site.add(g);
+  const grass2 = new THREE.Mesh(new THREE.PlaneGeometry(400, 40), mat.grass);
+  grass2.rotation.x = -Math.PI / 2; grass2.position.set(0, -0.42, 0); grass2.receiveShadow = true; site.add(grass2);
+  const s = new THREE.Mesh(new THREE.PlaneGeometry(400, 60), mat.sand);
+  s.rotation.x = -Math.PI / 2; s.position.set(0, -0.45, 46); s.receiveShadow = true; site.add(s);
+  // driveway + walk
+  bb(site, -4, -0.42, -60, 4, -0.36, -7, mat.pave, false);
+  for (let i = 0; i < 6; i++) bb(site, -1.6, -0.38, -7 - i * 1.4 - 1, 1.6, -0.3, -7 - i * 1.4, mat.trav, false);
+  // plinth & pool deck
+  bb(site, -12.5, -0.42, -7.5, 14, 0.2, 8, mat.trav);
+  bb(site, -14, -0.42, 8, 15, 0.12, 10.4, mat.wood);
+  bb(site, -14, -0.42, 15.6, 15, 0.12, 18, mat.wood);
+  bb(site, -14, -0.42, 10.4, -8.6, 0.12, 15.6, mat.wood);
+  bb(site, 12.6, -0.42, 10.4, 15, 0.12, 15.6, mat.wood);
+  // pool shell + water (infinity edge toward ocean)
+  bb(site, -8.6, -1.6, 10.4, 12.6, -1.5, 15.6, mat.tile, false);
+  bb(site, -8.6, -1.6, 15.4, 12.6, 0.0, 15.6, mat.tile, false);
+  const water = bb(site, -8.6, -1.5, 10.4, 12.6, 0.0, 15.5, mat.water, false);
+  water.receiveShadow = true;
+  // spill-over trough
+  bb(site, -8.6, -0.7, 15.6, 12.6, -0.6, 16.2, mat.water, false);
+  addLabel("pool", site, 2, 0.6, 13);
+  addLabel("deck", site, -11.5, 0.8, 13);
+  addLabel("beach", site, -18, 0.4, 36);
+  // steps to beach
+  for (let i = 0; i < 4; i++) bb(site, -3, -0.45, 18 + i * 0.6, 3, 0.12 - i * 0.14, 18.6 + i * 0.6, mat.wood);
+  // sun loungers + umbrellas
+  const lounger = (x, z, r = 0) => {
+    const l = new THREE.Group(); l.position.set(x, 0.12, z); l.rotation.y = r;
+    box(l, 0.8, 0.12, 2, 0, 0.3, 0, mat.fabric); box(l, 0.8, 0.12, 0.8, 0, 0.55, -0.9, mat.fabric).rotation.x = -0.6;
+    box(l, 0.85, 0.25, 2.1, 0, 0.12, 0, mat.teak); site.add(l);
+  };
+  [-12.5, -11].forEach((x, i) => lounger(x, 12 + i * 0.1, 0));
+  lounger(13.8, 12.2); lounger(13.8, 14.4);
+  const umbrella = (x, z) => {
+    box(site, 0.08, 2.6, 0.08, x, 1.4, z, mat.dark);
+    const c = new THREE.Mesh(new THREE.ConeGeometry(1.8, 0.6, 16), mat.fabric);
+    c.position.set(x, 2.8, z); c.castShadow = true; site.add(c);
+  };
+  umbrella(-11.8, 10.9); umbrella(14.1, 16.6);
+  // outdoor dining/fire
+  box(site, 2.2, 0.08, 1.1, -11, 0.95, 9.2, mat.teak);
+  // hedges & bushes
+  for (let i = 0; i < 26; i++) {
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.8 + Math.random() * 0.6, 10, 8), mat.hedge);
+    const side = i % 2 ? 1 : -1;
+    b.position.set(side * (5 + Math.random() * 12), -0.1, -8 - Math.random() * 10);
+    b.scale.y = 0.7; b.castShadow = true; site.add(b);
+  }
+  bb(site, -16, -0.42, -8.5, -13, 0.9, 18, mat.hedge);
+  bb(site, 16, -0.42, -8.5, 19, 0.9, 18, mat.hedge);
+}
+
+/* palms */
+function palm(x, z, h, lean, rot) {
+  const p = new THREE.Group(); p.position.set(x, -0.42, z); p.rotation.y = rot;
+  const segs = 10; let px = 0, py = 0;
+  for (let i = 0; i < segs; i++) {
+    const t = i / segs, t2 = (i + 1) / segs;
+    const x1 = lean * t * t * h, x2 = lean * t2 * t2 * h, y1 = t * h, y2 = t2 * h;
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    const r = 0.26 - t * 0.09;
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.92, r, len, 8), mat.trunk);
+    c.position.set((x1 + x2) / 2, (y1 + y2) / 2, 0);
+    c.rotation.z = -Math.atan2(x2 - x1, y2 - y1);
+    c.castShadow = true; p.add(c); px = x2; py = y2;
+  }
+  const crown = new THREE.Group(); crown.position.set(px, py, 0); p.add(crown);
+  const n = 11;
+  for (let i = 0; i < n; i++) {
+    const geo = new THREE.PlaneGeometry(1.0, 4.2, 1, 8);
+    const pos = geo.attributes.position;
+    for (let v = 0; v < pos.count; v++) {
+      const yy = pos.getY(v) + 2.1;              // 0..4.2 along frond
+      const w = Math.sin((yy / 4.2) * Math.PI) * 0.9 + 0.08;
+      pos.setX(v, pos.getX(v) * w);
+      pos.setZ(v, -0.09 * yy * yy + Math.abs(pos.getX(v)) * 0.35);  // droop + V fold
+      pos.setY(v, yy);
+    }
+    geo.computeVertexNormals();
+    const f = new THREE.Mesh(geo, mat.frond);
+    f.rotation.order = "YXZ";
+    f.rotation.y = (i / n) * Math.PI * 2 + Math.random() * 0.3;
+    f.rotation.x = -Math.PI / 2 + 0.35 + Math.random() * 0.35;
+    f.castShadow = true; crown.add(f);
+  }
+  for (let i = 0; i < 4; i++) {
+    const s = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 6), mat.coco);
+    s.position.set(Math.cos(i * 1.7) * 0.25, -0.25, Math.sin(i * 1.7) * 0.25); crown.add(s);
+  }
+  site.add(p); return p;
+}
+[[-15, 6, 11, 0.12, 0.3], [-17, 11, 13, 0.18, 2.4], [-14.5, 19, 10, 0.2, 1.2], [21, 6, 12, 0.14, 3.6],
+ [22, 15, 14, 0.2, 2.9], [16, 20.5, 10.5, 0.16, 4.4], [-6, -12, 9, 0.08, 1], [6, -12, 9.5, 0.1, 5],
+ [-6, -20, 9, 0.06, 2], [6, -20, 9.4, 0.07, 0.5], [-26, 24, 12, 0.22, 1.9], [28, 26, 13, 0.24, 3.3],
+ [-34, 14, 11, 0.15, 0.8], [36, 12, 12, 0.18, 4.1], [-48, 20, 12, 0.2, 2], [52, 22, 11, 0.2, 5], [-62, 10, 13, 0.1, 1], [66, 14, 12, 0.15, 3]].forEach(a => palm(...a));
+
+/* ocean */
+const oceanGeo = new THREE.PlaneGeometry(700, 260, 120, 50);
+oceanGeo.rotateX(-Math.PI / 2);
+const ocean = new THREE.Mesh(oceanGeo, mat.ocean);
+ocean.position.set(0, -0.62, 196); ocean.receiveShadow = true; scene.add(ocean);
+const oBase = Float32Array.from(oceanGeo.attributes.position.array);
+
+/* sky dome */
+const skyMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: { top: { value: new THREE.Color() }, hor: { value: new THREE.Color() },
+              sunDir: { value: new THREE.Vector3() }, sunCol: { value: new THREE.Color() }, sunA: { value: 1 } },
+  vertexShader: "varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0);} ",
+  fragmentShader: `uniform vec3 top; uniform vec3 hor; uniform vec3 sunDir; uniform vec3 sunCol; uniform float sunA; varying vec3 vP;
+    void main(){ float h = max(vP.y, 0.0); vec3 c = mix(hor, top, pow(h, 0.55));
+      float d = max(dot(vP, normalize(sunDir)), 0.0);
+      c += sunCol * (pow(d, 900.0)*2.5 + pow(d, 18.0)*0.35) * sunA;
+      if (vP.y < 0.0) c = hor; gl_FragColor = vec4(c, 1.0); }`
+});
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(600, 32, 16), skyMat));
+// stars
+const starGeo = new THREE.BufferGeometry(); const sp = [];
+for (let i = 0; i < 900; i++) { const u = Math.random() * Math.PI * 2, v = Math.random() * 0.45 + 0.08;
+  sp.push(Math.cos(u) * Math.cos(v) * 550, Math.sin(v) * 550, Math.sin(u) * Math.cos(v) * 550); }
+starGeo.setAttribute("position", new THREE.Float32BufferAttribute(sp, 3));
+const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ size: 1.6, color: 0xffffff, transparent: true, opacity: 0, fog: false }));
+scene.add(stars);
+
+/* ---------- GROUND FLOOR ---------- */
+{
+  const H = 3.6, Y = 0.2;
+  bb(ground, -10, 0.12, -6, 10, 0.22, 6, mat.trav);
+  // south: ocean wall of glass
+  wall(ground, -10, 6, 10, 6, H, Y, [{ a: 0.2, b: 19.8, bot: 0, top: H - 0.1, mullion: 3.3 }]);
+  // north: entry door + clerestory
+  wall(ground, 10, -6, -10, -6, H, Y, [{ a: 2.5, b: 9, bot: 2.5, top: 3.3 }, { a: 9.4, b: 11.2, bot: 0, top: 3.4, glass: false }, { a: 13, b: 17, bot: 2.5, top: 3.3 }]);
+  bb(ground, -1.2, 0.22, -6.05, 0.6, 3.6, -5.95, mat.teak);   // pivot door
+  wall(ground, -10, -6, -10, 6, H, Y, [{ a: 3, b: 10, bot: 0.9, top: 3.1, mullion: 2.3 }]);
+  wall(ground, 10, 6, 10, -6, H, Y, [{ a: 0.5, b: 11.5, bot: 0, top: H - 0.1, mullion: 2.75 }]);
+  // stone feature wall
+  bb(ground, -9.85, 0.22, -2.5, -9.5, 3.4, 3.5, mat.stone);
+  box(ground, 0.12, 1.4, 3.2, -9.4, 1.8, 0.5, mat.dark);           // TV
+  // living
+  bb(ground, -7.5, 0.22, 0.2, -2.5, 0.65, 1.2, mat.fabric);         // sofa
+  bb(ground, -7.5, 0.65, 0.2, -2.5, 1.1, 0.5, mat.fabric);
+  bb(ground, -3.5, 0.22, 1.2, -2.5, 0.65, 3.8, mat.fabric);
+  bb(ground, -7, 0.22, 1.8, -4.6, 0.5, 3.4, mat.teak);              // coffee table
+  bb(ground, -8.5, 0.22, -0.5, -2, 0.24, 4.6, mat.fabric2, false);   // rug
+  addLabel("living", ground, -5.5, 2.2, 2);
+  // kitchen
+  bb(ground, 1, 0.22, -5.85, 8.5, 1.1, -5.1, mat.dark);
+  bb(ground, 1, 2.2, -5.85, 8.5, 3, -5.45, mat.teak);
+  bb(ground, 2.5, 0.22, -2.6, 7.5, 1.1, -1.4, mat.slab);              // island
+  bb(ground, 2.4, 1.1, -2.7, 7.6, 1.16, -1.3, mat.stone);
+  for (let i = 0; i < 4; i++) box(ground, 0.45, 0.75, 0.45, 3.2 + i * 1.25, 0.6, -0.8, mat.teak);
+  addLabel("kitchen", ground, 5, 2.4, -3);
+  // dining
+  bb(ground, 2.5, 0.95, 1.8, 7.5, 1.02, 3.4, mat.teak);
+  bb(ground, 4.7, 0.22, 2.3, 5.3, 0.95, 2.9, mat.dark);
+  for (let i = 0; i < 4; i++) { box(ground, 0.5, 0.55, 0.5, 3.2 + i * 1.2, 0.5, 1.2, mat.fabric); box(ground, 0.5, 0.55, 0.5, 3.2 + i * 1.2, 0.5, 4.0, mat.fabric); }
+  const pend = box(ground, 3.5, 0.08, 0.3, 5, 2.6, 2.6, mat.lamp, false);
+  addLabel("dining", ground, 5, 2.3, 2.6);
+  addLabel("entry", ground, -0.3, 2.2, -7.2);
+  // floating stairs (rise toward -x along north wall)
+  const steps = 14, rise = 4.0 / steps;
+  for (let i = 0; i < steps; i++) bb(ground, -4.6 - (i + 1) * 0.35, 0.22 + (i + 1) * rise - 0.08, -5.75, -4.6 - i * 0.35, 0.22 + (i + 1) * rise, -4.55, mat.teak);
+  bb(ground, -9.6, 0.22, -4.5, -4.5, 1.25, -4.48, mat.rail, false);
+  addLabel("stairs", ground, -7, 2.8, -4.4);
+  // canopy columns (slim)
+  [[-11.6, 8.6], [11.6, 8.6]].forEach(([x, z]) => box(ground, 0.18, 3.8, 0.18, x, 2.0, z, mat.frame));
+  // interior lights
+  ground.userData.lights = [[-5, 3, 1.5], [5, 3, 0.5]].map(([x, y, z]) => { const l = new THREE.PointLight(0xffc27a, 0, 18, 2); l.position.set(x, y, z); ground.add(l); return l; });
+  ground.userData.pend = pend;
+}
+
+/* ---------- UPPER FLOOR (+ big canopy slab) ---------- */
+{
+  const Y = 4.25, H = 3.3;
+  // canopy slab with stair hole (x -9.4..-4.5, z -5.6..-4.4)
+  const s1 = 3.8, s2 = 4.25;
+  bb(upper, -12.5, s1, -4.4, 12.5, s2, 9.2, mat.slab);
+  bb(upper, -12.5, s1, -7.2, -9.4, s2, -4.4, mat.slab);
+  bb(upper, -4.5, s1, -7.2, 12.5, s2, -4.4, mat.slab);
+  bb(upper, -9.4, s1, -7.2, -4.5, s2, -5.6, mat.slab);
+  bb(upper, -12.3, s1 - 0.04, 6.2, 12.3, s1, 9.0, mat.wood, false);       // wood soffit
+  // downlights in soffit
+  upper.userData.downs = [];
+  for (let x = -10; x <= 10; x += 2.5) { const d = box(upper, 0.25, 0.03, 0.25, x, s1 - 0.06, 7.8, mat.lamp, false); upper.userData.downs.push(d); }
+  // glass railing around terrace
+  bb(upper, -12.4, s2, 9.1, 12.4, s2 + 1.1, 9.16, mat.rail, false);
+  bb(upper, -12.46, s2, -7.1, -12.4, s2 + 1.1, 9.1, mat.rail, false);
+  bb(upper, 12.4, s2, 6.3, 12.46, s2 + 1.1, 9.1, mat.rail, false);
+  addLabel("terrace", upper, -9, s2 + 1.5, 6);
+  // walls
+  wall(upper, -6, 6.3, 12, 6.3, H, Y, [{ a: 0.2, b: 17.8, bot: 0, top: H - 0.1, mullion: 3 }]);
+  wall(upper, 12, -6, -6, -6, H, Y, [{ a: 2, b: 7, bot: 1, top: 2.7 }, { a: 11, b: 16, bot: 1, top: 2.7 }]);
+  wall(upper, -6, -6, -6, 6.3, H, Y, []);
+  wall(upper, 12, 6.3, 12, -6, H, Y, [{ a: 0.6, b: 11.6, bot: 0, top: H - 0.1, mullion: 2.75 }]);
+  // teak slat screen on west face
+  for (let z = -5.9; z < 6.3; z += 0.42) box(upper, 0.12, H, 0.16, -6.35, Y + H / 2, z, mat.teak);
+  // partitions
+  wall(upper, 3, -6, 3, 6.3, H, Y, [{ a: 7.5, b: 8.7, bot: 0, top: 2.4, glass: false }], mat.stucco, 0.15);
+  wall(upper, 3, -2, 12, -2, H, Y, [{ a: 1, b: 2.2, bot: 0, top: 2.4, glass: false }], mat.stucco, 0.15);
+  bb(upper, -5.8, Y, -5.85, 2.9, Y + 0.02, 6.2, mat.wood, false);
+  // primary suite
+  bb(upper, -3.2, Y, -1, 0.8, Y + 0.6, 2.4, mat.fabric);
+  bb(upper, -3.3, Y, -1.4, 0.9, Y + 1.4, -1.05, mat.teak);
+  bb(upper, -3, Y + 0.6, 1.2, 0.6, Y + 0.65, 2.4, mat.fabric2);
+  bb(upper, -5, Y, 3.5, -3.8, Y + 0.8, 5.5, mat.fabric2);
+  addLabel("master", upper, -1.2, Y + 2.2, 1);
+  // guest suite
+  bb(upper, 6, Y, 0.2, 9.4, Y + 0.6, 3.4, mat.fabric);
+  bb(upper, 5.9, Y, -0.2, 9.5, Y + 1.3, 0.15, mat.teak);
+  addLabel("guest", upper, 7.7, Y + 2.2, 2);
+  // spa bath
+  const tub = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.6, 1), mat.slab);
+  tub.position.set(7.5, Y + 0.3, -4.5); tub.castShadow = true; upper.add(tub);
+  bb(upper, 4, Y, -5.85, 6, Y + 0.9, -5.3, mat.stone);
+  addLabel("bath", upper, 7.5, Y + 2.0, -4);
+  upper.userData.lights = [[-1, Y + 2.6, 2], [7.5, Y + 2.6, 2]].map(([x, y, z]) => { const l = new THREE.PointLight(0xffc27a, 0, 16, 2); l.position.set(x, y, z); upper.add(l); return l; });
+}
+
+/* ---------- ROOF ---------- */
+{
+  const Y = 7.55;
+  bb(roof, -7.2, Y, -7, 13.6, Y + 0.45, 8.2, mat.slab);
+  bb(roof, -7, Y - 0.04, 6.5, 13.4, Y, 8.0, mat.wood, false);
+  bb(roof, -7.2, Y + 0.45, 8.1, 13.6, Y + 1.5, 8.16, mat.rail, false);
+  bb(roof, -7.2, Y + 0.45, -7, -7.14, Y + 1.5, 8.2, mat.rail, false);
+  bb(roof, 13.54, Y + 0.45, -7, 13.6, Y + 1.5, 8.2, mat.rail, false);
+  bb(roof, -7.2, Y + 0.45, -7.06, 13.6, Y + 1.5, -7, mat.rail, false);
+  bb(roof, -6.5, Y + 0.45, -6.5, 13, Y + 0.5, 7.6, mat.wood, false);       // decking
+  // pergola with fins
+  const P = Y + 0.5;
+  [[2, -3], [12, -3], [2, 6], [12, 6]].forEach(([x, z]) => box(roof, 0.2, 2.8, 0.2, x, P + 1.4, z, mat.frame));
+  bb(roof, 1.9, P + 2.8, -3.1, 12.1, P + 3.0, -2.9, mat.frame); bb(roof, 1.9, P + 2.8, 5.9, 12.1, P + 3.0, 6.1, mat.frame);
+  for (let x = 2.2; x <= 11.9; x += 0.55) box(roof, 0.1, 0.45, 9.4, x, P + 2.6, 1.5, mat.slab);
+  // lounge
+  bb(roof, 3.5, P, 2.5, 9.5, P + 0.45, 4.5, mat.fabric);
+  bb(roof, 3.5, P, 4.5, 9.5, P + 0.95, 5.0, mat.fabric);
+  bb(roof, 5.5, P, 0.4, 7.5, P + 0.4, 1.6, mat.teak);
+  addLabel("roof", roof, 7, P + 1.6, 3);
+  // hot tub
+  const hs = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 0.8, 32), mat.stone);
+  hs.position.set(-3, P + 0.4, 3); hs.castShadow = true; roof.add(hs);
+  const hw = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 0.05, 32), mat.water);
+  hw.position.set(-3, P + 0.78, 3); roof.add(hw);
+  addLabel("spa", roof, -3, P + 1.7, 3);
+  // planters
+  for (let x = -6; x <= -1; x += 2.5) { bb(roof, x, P, -6.5, x + 1.8, P + 0.6, -5.7, mat.stone); const b = new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 8), mat.hedge); b.position.set(x + 0.9, P + 0.9, -6.1); b.castShadow = true; roof.add(b); }
+}
+
+/* ---------- lights ---------- */
+const hemi = new THREE.HemisphereLight(0xcfe8ff, 0xb59b72, 0.6); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffffff, 2);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 240 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
+scene.add(sun, sun.target);
+const poolLight = new THREE.PointLight(0x37e3ff, 0, 30, 2); poolLight.position.set(2, -0.4, 13); scene.add(poolLight);
+
+/* time-of-day keyframes: hour, sky top, horizon, sun colour, sun intensity */
+const KF = [
+  [5, 0x0a1028, 0x1a2242, 0xff9a6a, 0],
+  [6.4, 0x3c5c90, 0xf6a56c, 0xffa86a, 0.7],
+  [8.5, 0x3d8fd6, 0xbfe3f5, 0xfff0d8, 2.1],
+  [12.5, 0x2a83d8, 0xcdeffc, 0xffffff, 2.6],
+  [16.5, 0x3a7ec6, 0xf6d6a8, 0xffe0b0, 2.1],
+  [18.4, 0x4f4a8e, 0xff8b4e, 0xff7a36, 1.35],
+  [19.4, 0x1f2452, 0x9c4c6c, 0xff6a5a, 0.2],
+  [20.6, 0x070b1e, 0x141a36, 0xff6a5a, 0],
+  [22, 0x050816, 0x0f1530, 0xff6a5a, 0],
+];
+const cA = new THREE.Color(), cB = new THREE.Color();
+function lerpCol(a, b, t, out) { cA.set(a); cB.set(b); return out.copy(cA).lerp(cB, t); }
+let hour = 18.4;
+function applyTime(h) {
+  hour = h;
+  let i = 0; while (i < KF.length - 2 && KF[i + 1][0] < h) i++;
+  const k0 = KF[i], k1 = KF[i + 1], t = THREE.MathUtils.clamp((h - k0[0]) / (k1[0] - k0[0]), 0, 1);
+  lerpCol(k0[1], k1[1], t, skyMat.uniforms.top.value);
+  lerpCol(k0[2], k1[2], t, skyMat.uniforms.hor.value);
+  lerpCol(k0[3], k1[3], t, sun.color);
+  skyMat.uniforms.sunCol.value.copy(sun.color);
+  const inten = k0[4] + (k1[4] - k0[4]) * t;
+  sun.intensity = inten;
+  scene.fog.color.copy(skyMat.uniforms.hor.value).lerp(skyMat.uniforms.top.value, 0.35);
+  // sun path: rises behind the house (east, -z), sets over the Gulf (west, +z)
+  const a = THREE.MathUtils.clamp((h - 6.2) / 13, 0, 1) * Math.PI;
+  const dir = new THREE.Vector3(0.45, Math.sin(a) * 0.95 + 0.02, -Math.cos(a)).normalize();
+  sun.position.copy(dir).multiplyScalar(90); sun.target.position.set(0, 0, 4);
+  skyMat.uniforms.sunDir.value.copy(dir);
+  skyMat.uniforms.sunA.value = h > 5.8 && h < 19.8 ? 1 : 0;
+  const night = THREE.MathUtils.clamp(1 - inten / 0.9, 0, 1);
+  hemi.intensity = 0.15 + 0.5 * (1 - night);
+  hemi.color.copy(skyMat.uniforms.top.value).lerp(new THREE.Color(0xffffff), 0.5);
+  mat.glass.emissiveIntensity = night * 0.55;
+  mat.lamp.emissiveIntensity = night * 2.2;
+  mat.water.emissiveIntensity = night * 0.55;
+  poolLight.intensity = night * 3;
+  [...ground.userData.lights, ...upper.userData.lights].forEach(l => l.intensity = night * 2.4);
+  mat.ocean.color.set(0x1f7fa6).lerp(skyMat.uniforms.hor.value, 0.35).multiplyScalar(1 - night * 0.6);
+  stars.material.opacity = Math.max(0, night - 0.3) * 1.2;
+  renderer.toneMappingExposure = 1.05 + night * 0.25;
+  document.getElementById("timeLbl").textContent = `${T.time} ${String(Math.floor(h)).padStart(2, "0")}:${String(Math.floor((h % 1) * 60)).padStart(2, "0")}`;
+}
+
+/* ---------- UI ---------- */
+document.getElementById("title").innerHTML = T.title;
+document.getElementById("sub").textContent = T.sub;
+document.getElementById("foot").textContent = T.foot;
+const btnCine = document.getElementById("cine"), btnLbl = document.getElementById("lbl"), btnReset = document.getElementById("reset");
+btnCine.textContent = T.cine; btnLbl.textContent = T.lbl; btnReset.textContent = T.reset;
+
+let view = 0;
+const off = { upper: 0, roof: 0 }, offT = { upper: 0, roof: 0 };
+const viewsEl = document.getElementById("views");
+T.views.forEach((name, i) => {
+  const b = document.createElement("button"); b.textContent = name; if (i === 0) b.classList.add("on");
+  b.onclick = () => { view = i; [...viewsEl.children].forEach((c, j) => c.classList.toggle("on", j === i)); setView(); };
+  viewsEl.appendChild(b);
+});
+function setView() {
+  roof.visible = view !== 1 && view !== 2;
+  upper.visible = view !== 2;
+  offT.upper = view === 3 ? 5 : 0; offT.roof = view === 3 ? 10 : 0;
+}
+const timeEl = document.getElementById("time");
+timeEl.oninput = () => applyTime(parseFloat(timeEl.value));
+let timeAnim = null;
+const chipsEl = document.getElementById("chips");
+[6.6, 12.5, 18.4, 21].forEach((h, i) => {
+  const b = document.createElement("button"); b.textContent = T.chips[i];
+  b.onclick = () => { timeAnim = { from: hour, to: h, t: 0 }; };
+  chipsEl.appendChild(b);
+});
+let showLabels = true;
+btnLbl.onclick = () => { showLabels = !showLabels; btnLbl.classList.toggle("on", showLabels); };
+let cine = false, cineT = 0;
+const stopCine = () => { cine = false; btnCine.classList.remove("on"); };
+btnCine.onclick = () => { cine = !cine; btnCine.classList.toggle("on", cine); cineT = 0; };
+canvas.addEventListener("pointerdown", stopCine);
+canvas.addEventListener("wheel", stopCine, { passive: true });
+let camAnim = null;
+btnReset.onclick = () => { stopCine(); camAnim = { p0: camera.position.clone(), t0: controls.target.clone(), t: 0 }; };
+
+const labelsEl = document.getElementById("labels");
+labels.forEach(l => { l.el = document.createElement("div"); l.el.className = "label"; l.el.textContent = T.rooms[l.key]; labelsEl.appendChild(l.el); });
+
+/* ---------- loop ---------- */
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h;
+  camera.fov = w < h ? 58 : 42; camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize); resize();
+setView(); applyTime(hour);
+document.getElementById("loading").remove();
+
+const clock = new THREE.Clock(); const v = new THREE.Vector3();
+const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+function tick() {
+  const dt = Math.min(clock.getDelta(), 0.05), et = clock.elapsedTime;
+  // ocean swell
+  const p = oceanGeo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = oBase[i * 3], z = oBase[i * 3 + 2];
+    p.array[i * 3 + 1] = Math.sin(x * 0.06 + et * 0.9) * 0.35 + Math.cos(z * 0.09 - et * 1.3) * 0.3 + Math.sin((x + z) * 0.15 + et * 1.7) * 0.12;
+  }
+  p.needsUpdate = true; oceanGeo.computeVertexNormals();
+  // exploded offsets
+  off.upper += (offT.upper - off.upper) * Math.min(1, dt * 4);
+  off.roof += (offT.roof - off.roof) * Math.min(1, dt * 4);
+  upper.position.y = off.upper; roof.position.y = off.roof;
+  // time animation
+  if (timeAnim) {
+    timeAnim.t = Math.min(1, timeAnim.t + dt / 2.2);
+    const h = timeAnim.from + (timeAnim.to - timeAnim.from) * ease(timeAnim.t);
+    applyTime(h); timeEl.value = h; if (timeAnim.t >= 1) timeAnim = null;
+  }
+  // camera
+  if (cine) {
+    cineT += dt;
+    const a = cineT * 0.12 + 0.6, r = 40 + Math.sin(cineT * 0.21) * 12;
+    camera.position.set(Math.sin(a) * r, 6 + (Math.sin(cineT * 0.17) * 0.5 + 0.5) * 16, 4 + Math.cos(a) * r);
+    controls.target.set(Math.sin(cineT * 0.1) * 3, 3.5, 3);
+  } else if (camAnim) {
+    camAnim.t = Math.min(1, camAnim.t + dt / 1.4); const e = ease(camAnim.t);
+    camera.position.lerpVectors(camAnim.p0, HOME_POS, e); controls.target.lerpVectors(camAnim.t0, HOME_TGT, e);
+    if (camAnim.t >= 1) camAnim = null;
+  }
+  controls.update();
+  renderer.render(scene, camera);
+  // labels
+  const W = window.innerWidth, H = window.innerHeight;
+  labels.forEach(l => {
+    let vis = showLabels && l.group.visible;
+    if (vis) {
+      v.copy(l.pos); l.group.localToWorld(v); v.project(camera);
+      vis = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05;
+      l.el.style.transform = `translate(${(v.x * 0.5 + 0.5) * W}px, ${(-v.y * 0.5 + 0.5) * H}px) translate(-50%,-50%)`;
+    }
+    l.el.style.opacity = vis ? 1 : 0;
+  });
+  requestAnimationFrame(tick);
+}
+tick();
+</script>
+</body>
+</html>
